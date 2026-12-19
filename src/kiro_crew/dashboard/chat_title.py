@@ -1733,6 +1733,7 @@ from kiro_crew.dashboard.chat_title_explicit import (  # noqa: E402,F401
     apply_manual_title,
     apply_regenerated_title,
     generate_manual_title,
+    save_regenerated_title,
 )
 
 _facade_compose(globals(), (_owner_explicit,))
