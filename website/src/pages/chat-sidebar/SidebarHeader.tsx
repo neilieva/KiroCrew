@@ -22,6 +22,7 @@ import { isMateManaged } from '../../utils/mateFolders'
 import { errMessage } from '../../utils/thunkError'
 import { SidebarIdentityRow } from './SidebarIdentityRow'
 import { SessionCreateItemLabel, useSessionCreateItems, type SessionCreateItem } from '../../apps/sessionCreateContributions'
+import { HarnessCreateMenu } from './HarnessCreateMenu'
 
 /** The New menu rows enabled apps contribute; renders nothing when none do. */
 function AppSessionCreateRows({ connected, gatewayConnecting, disabled, onPick }: { connected: boolean; gatewayConnecting: boolean; disabled: boolean; onPick: (item: SessionCreateItem) => void }) {
@@ -305,6 +306,8 @@ export function renderSidebarHeader(shell: SidebarScope): React.ReactNode {
                   </DropdownMenuSub>
                   )
                 })()}
+                {/* A new chat on another harness, picked once at creation. */}
+                <HarnessCreateMenu connected={connected} gatewayConnecting={gatewayConnecting} disabled={creatingSlot} isMobile={isMobile} onPick={backend => { createChatMutation.mutate({ inNewTab: false, backend }) }} />
                 {/* "New chat on crew" — the same shape as "New chat in folder"
                  *  above (dynamic rows behind one submenu, listed inline at phone
                  *  width where a Radix flyout has nowhere to open), because it

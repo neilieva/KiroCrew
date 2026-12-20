@@ -267,6 +267,11 @@ async def api_chat_slot_create(request: web.Request) -> web.Response:
         # `get_or_create_slot` normalizes the key with string operations, so a
         # non-string name would surface there as an unhandled 500.
         name = str(name)
+    from kiro_crew.dashboard.slot_create_backend import requested_backend
+
+    birth_backend, failover_from, backend_refusal = await requested_backend(request, body)
+    if backend_refusal is not None:
+        return backend_refusal
     # A falsy agent (missing, null, "") keeps meaning "the default"; any other
     # non-string would be stored on the new slot and break every read of it.
     agent = body.get("agent") or ""
@@ -797,6 +802,15 @@ async def api_chat_slot_create(request: web.Request) -> web.Response:
             # Minted onto a live conversation, so it holds that conversation's agent:
             # a create naming another agent does not switch it, and what follows uses this one.
             agent, agent_kind = slot.agent, slot.agent_kind
+        if birth_backend:
+            # Before any await, so no allocation sees the newborn without its pick.
+            from kiro_crew.dashboard.slot_create_backend import stamp_backend
+
+            refused = stamp_backend(slot, birth_backend, minted=is_new_slot and not joined)
+            if refused is not None:
+                if is_new_slot:
+                    _retract_failed_newborn(state, slot)
+                return refused
         # Set by the member assignment below once it records a pick, so a
         # failure after that point can undo the pick with the slot.
         assignment_key = ""
@@ -1494,6 +1508,10 @@ async def api_chat_slot_create(request: web.Request) -> web.Response:
     # the 404 a missing slot gets, as the switches do.
     if state._slots.get(slot.key) is not slot:
         return slot_not_found()
+    if birth_backend:
+        from kiro_crew.dashboard.slot_create_backend import say_lost_guards
+
+        await say_lost_guards(state, slot)
     created = _created_slot_row(state, request, slot)
     if session_folder_notice:
         created["session_folder_notice"] = session_folder_notice
@@ -1510,6 +1528,8 @@ async def api_chat_slot_create(request: web.Request) -> web.Response:
             await grant_remote_trust(state, slot, work_item)
     if model_warning:
         created["warning"] = model_warning
+    if failover_from is not None:
+        created["failover_from"] = failover_from
     return web.json_response(created)
 
 
