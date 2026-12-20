@@ -802,8 +802,8 @@ export function FeaturePreviewsSection() {
         )}
         {/* Agent Harness for worker chats (`session_harness`): a gateway switch read per call
             (`session_harness_preview.py`). Off, session_create and work_dispatch do
-            not offer `backend` and refuse one. NO ingress button: the choice is a
-            tool argument, with no page to open. */}
+            not offer `backend` and refuse one, and the New menu has no Agent harness
+            rows (`HarnessCreateMenu`). NO ingress button: there is no page to open. */}
         {!previewsOff && (
           <SettingsToggle
             label={i18nT('pages.developer.featurePreviewsTab.session_harness')}

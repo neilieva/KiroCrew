@@ -1099,6 +1099,24 @@ before any other check, so nothing is created. Only creation is gated: a slot
 already carrying a pick keeps running on it and hands it to its spawns and
 forks, and `spawn_run(backend=...)` and a Bot's own harness pin work either way.
 
+A person's New chat takes the same pick (`POST /api/chat/slots` with `backend`,
+`dashboard/slot_create_backend.py`), offered by the Agent harness rows of the
+sidebar's New menu while the preview is on, one per `GET /api/acp-backends` row
+that is selectable and installed. It runs the same checks in the same order: the
+preview first (`session_harness_preview_off`, 403), then
+`messaging._requested_backend` (`unknown_backend`, `backend_not_installed`,
+`backend_restart_required`, and `failover_from` in the answer when
+`agent.acp_failover` started another harness). Only the owner's own dashboard
+picks (`backend_owner_only`, 403, for an app token or any other caller), and only
+for a chat the create mints: a name that addresses an existing chat, or a tab
+joined to a live conversation, is refused `backend_slot_exists` (409) and keeps
+its harness. The pick is stored as `session_create` stores it (`slot.backend`,
+`members.note_session_backend_pick`), before the create's first await, so every
+later allocation reads it. The owner's pick is the configuration the guard check
+asks for, so it is never refused `backend_guards_unapplied`: the guards its agent
+loses there are said once in the new chat (`say_create_line`). There is no switch
+after creation.
+
 A new chat's backend is also judged against its agent's own file
 (`session_control_parts/session_create_guards.py`, the reader a sub-agent run
 uses: `subagent_backend_guards.start_guards`, which reads a Bot's own worker as

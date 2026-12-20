@@ -321,9 +321,9 @@ export function useSessionCreate({ setNewChatError, dispatch, mode, onOpenSlotIn
   // The click site only sets `inNewTab` when that callback exists (embedded
   // hosts have no tab strip), so a modifier click there stays a plain create.
   const createChatMutation = useMutation({
-    mutationFn: ({ inNewTab }: { inNewTab: NewTabMode }) => {
+    mutationFn: ({ inNewTab, backend }: { inNewTab: NewTabMode; backend?: string }) => {
       setNewChatError('')
-      return createSlotWithOrigin(dispatch, { mode: mode || '', activate: !inNewTab, defaultFolder: true, crewModeDefault: true, previousProject: true })
+      return createSlotWithOrigin(dispatch, { mode: mode || '', activate: !inNewTab, defaultFolder: true, crewModeDefault: true, previousProject: true, ...(backend ? { backend } : {}) })
     },
     onSuccess: ({ slot, origin }, { inNewTab: requested }) => {
       const inNewTab = settledTabMode(store, requested, origin)
