@@ -235,8 +235,15 @@ def test_a_fix_with_a_test_of_the_module_is_pinned(tmp_path: Path, monkeypatch, 
 # ------------------------------------------------------------ GitHub API backend
 
 
-def _fake_api(files: list, blobs: dict, text: bytes, calls: list, fail_contents: bool = False):
-    """A `gh api` stand-in: compare lists ``files``; contents serves ``blobs[(ref, path)]``."""
+def _fake_api(
+    files: list,
+    blobs: dict,
+    text: bytes,
+    calls: list,
+    fail_contents: bool = False,
+    pr_files: list | None = None,
+):
+    """A `gh api` stand-in: compare lists ``files``, the PR ``pr_files``; contents serves ``blobs[(ref, path)]``."""
 
     def fake_run(args: list[str]) -> tuple[int, str, str]:
         calls.append(args)
@@ -244,7 +251,7 @@ def _fake_api(files: list, blobs: dict, text: bytes, calls: list, fail_contents:
         if "/compare/" in route:
             return 0, json.dumps({"files": files}), ""
         if "/pulls/" in route:
-            return 0, json.dumps([]), ""
+            return 0, json.dumps(pr_files or []), ""
         if "/contents/" in route:
             if fail_contents:
                 return 1, "", "gh: HTTP 503"
@@ -290,6 +297,77 @@ def test_a_renamed_flagged_module_is_a_candidate(monkeypatch) -> None:
     files = [{"filename": "src/kiro_crew/x.py", "previous_filename": FLAGGED, "status": "renamed"}]
     monkeypatch.setattr(mod, "_run", _fake_api(files, {}, b"", []))
     assert FLAGGED in mod.GitHubRepo("o/r").candidates("h", "f")
+
+
+def _capped_compare() -> list:
+    return [{"filename": FLAGGED, "status": "modified"}] + [
+        {"filename": f"src/kiro_crew/main_{i}.py", "status": "modified"} for i in range(299)
+    ]
+
+
+def test_a_test_past_the_compare_cap_is_read_from_the_pr_file_list(monkeypatch) -> None:
+    pr_files = [{"filename": "test/test_monitor_stop.py", "status": "modified"}]
+    blobs = {("h", "test/test_monitor_stop.py"): "t1", ("f", "test/test_monitor_stop.py"): "t2"}
+    text = b"from kiro_crew.monitoring.watch_loop import x\n"
+    monkeypatch.setattr(
+        mod, "_run", _fake_api(_capped_compare(), blobs, text, [], pr_files=pr_files)
+    )
+    assert mod.unpinned(mod.GitHubRepo("o/r", "7"), "h", "f", [FLAGGED]) == []
+
+
+def test_a_test_the_pr_removed_does_not_pin(monkeypatch) -> None:
+    pr_files = [{"filename": "test/test_watch_loop.py", "status": "removed"}]
+    files = [{"filename": FLAGGED, "status": "modified"}]
+    blobs = {("h", "test/test_watch_loop.py"): "t1", ("f", "test/test_watch_loop.py"): "t2"}
+    text = b"from kiro_crew.monitoring.watch_loop import x\n"
+    monkeypatch.setattr(mod, "_run", _fake_api(files, blobs, text, [], pr_files=pr_files))
+    assert mod.unpinned(mod.GitHubRepo("o/r", "7"), "h", "f", [FLAGGED]) == [FLAGGED]
+
+
+def test_a_pr_listed_test_unchanged_in_the_fix_range_does_not_pin(monkeypatch) -> None:
+    pr_files = [{"filename": "test/test_watch_loop.py", "status": "modified"}]
+    files = [{"filename": FLAGGED, "status": "modified"}]
+    blobs = {("h", "test/test_watch_loop.py"): "t1", ("f", "test/test_watch_loop.py"): "t1"}
+    monkeypatch.setattr(mod, "_run", _fake_api(files, blobs, b"", [], pr_files=pr_files))
+    assert mod.unpinned(mod.GitHubRepo("o/r", "7"), "h", "f", [FLAGGED]) == [FLAGGED]
+
+
+def test_a_pr_listed_test_gone_at_the_fix_does_not_abort_the_check(monkeypatch) -> None:
+    pr_files = [
+        {"filename": "test/test_watch_loop.py", "status": "modified"},
+        {"filename": "test/test_monitor_stop.py", "status": "added"},
+    ]
+    files = [{"filename": FLAGGED, "status": "modified"}]
+    blobs = {("h", "test/test_watch_loop.py"): "t1", ("f", "test/test_monitor_stop.py"): "t2"}
+    text = b"from kiro_crew.monitoring.watch_loop import x\n"
+    monkeypatch.setattr(mod, "_run", _fake_api(files, blobs, text, [], pr_files=pr_files))
+    assert mod.unpinned(mod.GitHubRepo("o/r", "7"), "h", "f", [FLAGGED]) == []
+
+
+def test_a_compared_test_missing_at_the_fix_is_a_read_failure(monkeypatch) -> None:
+    files = [
+        {"filename": FLAGGED, "status": "modified"},
+        {"filename": "test/test_watch_loop.py", "status": "modified"},
+    ]
+    blobs = {("h", "test/test_watch_loop.py"): "t1"}
+    monkeypatch.setattr(mod, "_run", _fake_api(files, blobs, b"", []))
+    with pytest.raises(RuntimeError, match="missing at f"):
+        mod.unpinned(mod.GitHubRepo("o/r", "7"), "h", "f", [FLAGGED])
+
+
+@pytest.mark.parametrize("cap", ["compare", "pr"])
+def test_a_capped_file_list_with_no_test_is_a_read_failure(monkeypatch, cap: str) -> None:
+    files = [{"filename": FLAGGED, "status": "modified"}]
+    pr_files: list = []
+    if cap == "compare":
+        files = _capped_compare()
+    else:
+        pr_files = [
+            {"filename": f"src/kiro_crew/pr_{i}.py", "status": "modified"} for i in range(3000)
+        ]
+    monkeypatch.setattr(mod, "_run", _fake_api(files, {}, b"", [], pr_files=pr_files))
+    with pytest.raises(RuntimeError, match="at its cap"):
+        mod.unpinned(mod.GitHubRepo("o/r", "7"), "h", "f", [FLAGGED])
 
 
 def test_a_read_failure_is_an_environment_error_not_a_finding(monkeypatch) -> None:
