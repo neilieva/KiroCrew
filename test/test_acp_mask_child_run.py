@@ -72,6 +72,28 @@ def test_an_interrupted_wait_stops_the_tree_and_reraises(monkeypatch, masked_arg
     assert len(killed) == 1
 
 
+def test_a_reader_that_cannot_start_stops_the_tree(monkeypatch, masked_argv) -> None:
+    class NoThread(RuntimeError):
+        pass
+
+    start = mask_child_run.threading.Thread.start
+
+    def stderr_reader_fails(self):
+        if getattr(self, "_target", None) is mask_child_run._read_stderr:
+            raise NoThread
+        start(self)
+
+    killed: list[int] = []
+    kill = platform_compat.kill_popen_tree
+    monkeypatch.setattr(mask_child_run.threading.Thread, "start", stderr_reader_fails)
+    monkeypatch.setattr(
+        platform_compat, "kill_popen_tree", lambda proc: (killed.append(proc.pid), kill(proc))
+    )
+    with pytest.raises(NoThread):
+        _run(masked_argv("never-starts", labelling=0.0))
+    assert len(killed) == 1
+
+
 def test_only_an_argv_mask_argv_builds_runs_the_launcher() -> None:
     prefix = sandbox_windows._launcher_prefix()
     assert sandbox_windows.launches_mask([*prefix, "plan.json", "opencode", "--version"])
